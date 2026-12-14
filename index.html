@@ -409,9 +409,56 @@ html, body {
 .twist-footer { display: flex; gap: 6px; padding-top: 2px; }
 .twist-footer .preset-chip { flex: 1; justify-content: center; }
 
-body.zen .twist-panel {
+body.zen .twist-panel,
+body.zen .cube-overlay {
   opacity: 0;
   pointer-events: none;
+}
+
+/* 3D-projected On-Cube slice arrow buttons */
+.cube-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.cube-overlay[hidden] {
+  display: none;
+}
+.cube-arrow {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 30px;
+  height: 30px;
+  margin-left: -15px;
+  margin-top: -15px;
+  border-radius: 50%;
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22), inset 0 1px 0 var(--glass-highlight);
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, opacity 0.2s ease;
+  will-change: transform, opacity;
+}
+.cube-arrow:hover {
+  background: var(--ink);
+  color: var(--bg);
+  border-color: var(--ink);
+}
+.cube-arrow:active {
+  filter: brightness(1.15);
 }
 
 @media (max-width: 720px) {
@@ -505,7 +552,10 @@ body.zen .zen-exit:hover { opacity: 1; }
       <span class="dot" aria-hidden="true"></span>
       <span>Colour</span>
     </button>
-    <button type="button" class="gummy-btn" id="btnTwist" aria-expanded="true" aria-controls="twist-panel" aria-label="Toggle twist controls panel">
+    <button type="button" class="gummy-btn" id="btnOnCube" aria-pressed="true" aria-label="Toggle on-cube arrow controls">
+      <span>On-Cube</span>
+    </button>
+    <button type="button" class="gummy-btn" id="btnTwist" aria-expanded="false" aria-controls="twist-panel" aria-label="Toggle twist controls panel">
       <span>Twist</span>
     </button>
     <button type="button" class="gummy-btn" id="btnSound" popovertarget="sound-popover" aria-label="Choose sound effects">
@@ -634,6 +684,8 @@ body.zen .zen-exit:hover { opacity: 1; }
     <button type="button" class="preset-chip" id="btnResetCube">Reset</button>
   </div>
 </aside>
+
+<div id="cube-overlay" class="cube-overlay" aria-label="On-cube slice controls"></div>
 
 <div class="hint">Drag to orbit · Right-click cube or slice for ortho focus · Scroll to zoom · Space for random twist · H to hide UI</div>
 
@@ -886,6 +938,8 @@ void main() {
   const btnPause       = document.getElementById('btnPause');
   const pauseIcon      = document.getElementById('pause-icon');
   const pauseLabel     = document.getElementById('pause-label');
+  const btnOnCube      = document.getElementById('btnOnCube');
+  const cubeOverlay    = document.getElementById('cube-overlay');
   const btnTwist       = document.getElementById('btnTwist');
   const twistPanel     = document.getElementById('twist-panel');
   const btnTwistDock   = document.getElementById('btnTwistDock');
@@ -1120,31 +1174,26 @@ void main() {
       lfo.stop(now + dur + 0.02);
     }
 
-    function playTwistStart(dir = 1, axis = 0, fast = false) {
+    function playTwistStart(dir = 1, axis = 0) {
       const c = ensureCtx();
       if (!c) return;
       const now = c.currentTime;
       const axPitch = [0.94, 1.0, 1.08][axis] || 1.0;
-      const speedPitch = fast ? 1.16 : 1.0;
 
       if (pack === 'mech') {
         // Lubed PBT mechanical keyboard keystroke: crisp tactile bump + deep hollow thock
         noiseBurst(c, whiteBuf, now, 0.022, jitter(2600 * axPitch), 2.8, 0.14);
-        tone(c, now, 0.068, jitter(215 * axPitch * speedPitch), 96, 0.20, 'triangle');
+        tone(c, now, 0.068, jitter(215 * axPitch), 96, 0.20, 'triangle');
         tone(c, now, 0.032, jitter(620 * axPitch), 290, 0.07, 'sine', 0.003);
       } else if (pack === 'typewriter') {
         // Vintage mechanical typewriter hammer strike + crisp metallic clack
         noiseBurst(c, whiteBuf, now, 0.028, jitter(3800 * axPitch), 1.8, 0.19, 'highpass');
         noiseBurst(c, pinkBuf, now, 0.045, jitter(1400 * axPitch), 3.2, 0.15);
-        tone(c, now, 0.042, jitter(310 * axPitch * speedPitch), 125, 0.16, 'square');
+        tone(c, now, 0.042, jitter(310 * axPitch), 125, 0.16, 'square');
       } else if (pack === 'golf') {
-        // Real trimmed golf ball whack samples (instant attack)
-        if (fast && golfSwing) {
-          playBuffer(c, golfSwing, 0.55, jitter(1.04, 0.04));
-        }
+        // Real trimmed golf ball whack samples (consistent across single/double/triple clicks)
         const hitBuf = pickGolfHit();
-        if (!playBuffer(c, hitBuf, 0.78, jitter(axPitch * (fast ? 1.06 : 1.0), 0.04))) {
-          // Fallback while samples finish decoding
+        if (!playBuffer(c, hitBuf, 0.78, jitter(axPitch, 0.04))) {
           noiseBurst(c, whiteBuf, now, 0.022, jitter(3600 * axPitch), 1.7, 0.22);
           tone(c, now, 0.055, jitter(340 * axPitch), 120, 0.20, 'triangle');
         }
@@ -1153,14 +1202,14 @@ void main() {
         noiseBurst(c, pinkBuf, now, 0.045, 520, 2.0, 0.09, 'bandpass', 1500);
         const hit = now + 0.022;
         noiseBurst(c, whiteBuf, hit, 0.022, jitter(3600 * axPitch), 1.7, 0.24, 'bandpass');
-        tone(c, hit, 0.055, jitter(340 * axPitch * speedPitch), 120, 0.22, 'triangle');
-        const ping = jitter(1040 * axPitch * speedPitch, 0.05);
+        tone(c, hit, 0.055, jitter(340 * axPitch), 120, 0.22, 'triangle');
+        const ping = jitter(1040 * axPitch, 0.05);
         tone(c, hit, 0.16, ping, ping * 0.99, 0.10, 'sine');
         tone(c, hit, 0.09, ping * 2.18, ping * 2.15, 0.055, 'sine');
       } else if (pack === 'bubble') {
         // Crisp bubble-wrap air pop!
         noiseBurst(c, whiteBuf, now, 0.024, jitter(1800 * axPitch), 1.6, 0.22);
-        tone(c, now, 0.055, jitter(460 * axPitch * speedPitch), 140, 0.24, 'sine');
+        tone(c, now, 0.055, jitter(460 * axPitch), 140, 0.24, 'sine');
       } else if (pack === 'kalimba') {
         // Warm thumb-piano pentatonic pluck
         const note = KALIMBA_SCALE[kalimbaStep % KALIMBA_SCALE.length];
@@ -1170,33 +1219,31 @@ void main() {
         noiseBurst(c, pinkBuf, now, 0.015, 2200, 3.0, 0.06);
       } else if (pack === 'bamboo') {
         // Hollow wooden bamboo tok
-        const f = jitter(340 * axPitch * speedPitch, 0.05);
+        const f = jitter(340 * axPitch, 0.05);
         tone(c, now, 0.11, f, f * 0.72, 0.20, 'sine');
         tone(c, now, 0.06, f * 2.75, f * 2.4, 0.06, 'triangle');
         noiseBurst(c, pinkBuf, now, 0.022, 1100 * axPitch, 4.5, 0.11);
       } else if (pack === 'rain') {
         // Resonant water droplet plip
-        const f = jitter(520 * axPitch * speedPitch, 0.12);
+        const f = jitter(520 * axPitch, 0.12);
         tone(c, now, 0.12, f, f * 1.85, 0.13, 'sine');
         noiseBurst(c, pinkBuf, now + 0.01, 0.07, 1600, 2.5, 0.05, 'bandpass', 900);
       } else if (pack === 'cube') {
         // Magnetic speedcube plastic slide
-        noiseBurst(c, pinkBuf, now, fast ? 0.09 : 0.16, jitter(1150 * axPitch), 4.0, 0.13, 'bandpass', dir > 0 ? 1750 : 880);
+        noiseBurst(c, pinkBuf, now, 0.15, jitter(1150 * axPitch), 4.0, 0.13, 'bandpass', dir > 0 ? 1750 : 880);
         tone(c, now, 0.045, jitter(280 * axPitch), 185, 0.08, 'triangle');
       } else if (pack === 'glass') {
         // Translucent glass marble clink
-        const f = jitter(1120 * axPitch * speedPitch, 0.08);
+        const f = jitter(1120 * axPitch, 0.08);
         tone(c, now, 0.14, f, f * 0.99, 0.085, 'sine');
         tone(c, now, 0.09, f * 2.41, f * 2.38, 0.04, 'sine');
         noiseBurst(c, whiteBuf, now, 0.012, 4600, 3.0, 0.08);
       } else {
         // Extra squishy & wobbly gelatin slide!
-        const dur = fast ? 0.22 : 0.36;
-        // Wet dual-formant squish noise sweeps
+        const dur = 0.34;
         noiseBurst(c, pinkBuf, now, dur, dir > 0 ? 280 : 540, 8.5, 0.20, 'bandpass', dir > 0 ? 960 : 260);
         noiseBurst(c, whiteBuf, now + 0.015, dur * 0.75, dir > 0 ? 1150 : 720, 7.0, 0.075, 'bandpass', dir > 0 ? 440 : 1280);
-        // Wobbly jello body (LFO-modulated squish)
-        const base = jitter((dir > 0 ? 165 : 205) * axPitch * speedPitch);
+        const base = jitter((dir > 0 ? 165 : 205) * axPitch);
         wobbleTone(c, now, dur, base, base * (dir > 0 ? 1.45 : 0.82), 0.16, jitter(13.5, 0.1), 46);
       }
     }
@@ -1363,6 +1410,167 @@ void main() {
 
     return { playTwistStart, playTwistLock, playDrop, playSoftTap, playReset };
   })();
+
+  // ── On-Cube 3D-projected arrow controls toggle ──
+  let onCubeEnabled = true;
+  function setOnCube(enabled) {
+    onCubeEnabled = enabled;
+    cubeOverlay.hidden = !enabled;
+    btnOnCube.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+    try { localStorage.setItem('jelly-on-cube', enabled ? '1' : '0'); } catch {}
+  }
+  try {
+    setOnCube(localStorage.getItem('jelly-on-cube') !== '0');
+  } catch {}
+  btnOnCube.addEventListener('click', () => {
+    setOnCube(!onCubeEnabled);
+    SFX.playSoftTap(onCubeEnabled);
+  });
+
+  // 12 floating arrow buttons positioned around the currently front-facing cube face
+  // 0..2: right-edge row twists (layer +1, 0, -1)
+  // 3..5: left-edge row twists  (layer +1, 0, -1)
+  // 6..8: top-edge col twists   (layer -1, 0, +1)
+  // 9..11: bot-edge col twists  (layer -1, 0, +1)
+  const onCubeButtons = [];
+  for (let i = 0; i < 12; i++) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'cube-arrow';
+    b.addEventListener('click', () => {
+      triggerTwist(Number(b.dataset.axis), Number(b.dataset.layer), Number(b.dataset.dir));
+    });
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      snapOrthoToSlice(Number(b.dataset.axis), Number(b.dataset.layer));
+    });
+    cubeOverlay.appendChild(b);
+    onCubeButtons.push(b);
+  }
+
+  // Exact world -> camera view-space transform matching GLSL applyCam() inverse
+  function worldToView(x, y, z, pitch, yaw) {
+    const cy = Math.cos(-yaw), sy = Math.sin(-yaw);
+    const x1 = cy * x - sy * z;
+    const z1 = sy * x + cy * z;
+    const cp = Math.cos(-pitch), sp = Math.sin(-pitch);
+    const y2 = cp * y - sp * z1;
+    const z2 = sp * y + cp * z1;
+    return [x1, y2, z2];
+  }
+
+  // 6 cube face frames: normal n, screen-aligned right axis u, up axis v,
+  // plus which (axis, layer, dir) rotates rows (along u) and cols (along v).
+  const CUBE_FACES = [
+    { n: [0, 0, -1], u: [1, 0, 0],  v: [0, 1, 0],  rowAxis: 0, rowSign: 1,  colAxis: 1, colSign: -1 }, // Front (-Z)
+    { n: [0, 0, 1],  u: [-1, 0, 0], v: [0, 1, 0],  rowAxis: 0, rowSign: -1, colAxis: 1, colSign: 1  }, // Back (+Z)
+    { n: [1, 0, 0],  u: [0, 0, 1],  v: [0, 1, 0],  rowAxis: 0, rowSign: 1,  colAxis: 2, colSign: 1  }, // Right (+X)
+    { n: [-1, 0, 0], u: [0, 0, -1], v: [0, 1, 0],  rowAxis: 0, rowSign: -1, colAxis: 2, colSign: -1 }, // Left (-X)
+    { n: [0, 1, 0],  u: [1, 0, 0],  v: [0, 0, 1],  rowAxis: 2, rowSign: 1,  colAxis: 1, colSign: 1  }, // Top (+Y)
+    { n: [0, -1, 0], u: [1, 0, 0],  v: [0, 0, -1], rowAxis: 2, rowSign: -1, colAxis: 1, colSign: -1 }  // Bottom (-Y)
+  ];
+
+  function updateOnCubeButtons(W, H, MN, finalZoom) {
+    if (!onCubeEnabled || document.body.classList.contains('zen')) return;
+
+    // Pick whichever face normal points closest toward the camera (-Z in view space)
+    let bestFace = CUBE_FACES[0];
+    let bestDot = Infinity;
+    for (const f of CUBE_FACES) {
+      const vn = worldToView(f.n[0], f.n[1], f.n[2], state.pitch, state.yaw);
+      if (vn[2] < bestDot) {
+        bestDot = vn[2];
+        bestFace = f;
+      }
+    }
+
+    const camDist = Math.max(finalZoom, 7.2);
+    const focal = 1.25 * (camDist / Math.max(finalZoom, 0.5));
+    const faceD = 3.55;
+    const edgeD = 4.35;
+    const step = 2.4;
+
+    function project(wx, wy, wz) {
+      const [vx, vy, vz] = worldToView(wx, wy, wz, state.pitch, state.yaw);
+      const dz = Math.max(0.5, vz + camDist);
+      const uvPx = vx * (focal / dz);
+      const uvPy = vy * (focal / dz);
+      const uvOx = vx * (1.25 / finalZoom);
+      const uvOy = vy * (1.25 / finalZoom);
+      const uvx = uvPx + (uvOx - uvPx) * state.ortho;
+      const uvy = uvPy + (uvOy - uvPy) * state.ortho;
+      return [
+        W * 0.5 + (uvx + state.offsetX) * MN,
+        H * 0.5 - (uvy + state.offsetY) * MN
+      ];
+    }
+
+    // Orient arrow glyphs by actual 2D screen direction of u and v!
+    const pCenter = project(bestFace.n[0] * faceD, bestFace.n[1] * faceD, bestFace.n[2] * faceD);
+    const pU = project(bestFace.n[0] * faceD + bestFace.u[0], bestFace.n[1] * faceD + bestFace.u[1], bestFace.n[2] * faceD + bestFace.u[2]);
+    const pV = project(bestFace.n[0] * faceD + bestFace.v[0], bestFace.n[1] * faceD + bestFace.v[1], bestFace.n[2] * faceD + bestFace.v[2]);
+    const uAng = Math.atan2(pU[1] - pCenter[1], pU[0] - pCenter[0]);
+    const vAng = Math.atan2(pV[1] - pCenter[1], pV[0] - pCenter[0]);
+
+    function placeBtn(idx, wx, wy, wz, axis, layer, dir, angleRad, label) {
+      const [sx, sy] = project(wx, wy, wz);
+      const b = onCubeButtons[idx];
+      const visible = sx > 16 && sx < W - 16 && sy > 56 && sy < H - 24;
+      b.style.opacity = visible ? '1' : '0';
+      b.style.pointerEvents = visible ? 'auto' : 'none';
+      b.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) rotate(${angleRad.toFixed(3)}rad)`;
+      b.textContent = '›';
+      b.dataset.axis = String(axis);
+      b.dataset.layer = String(layer);
+      b.dataset.dir = String(dir);
+      b.setAttribute('aria-label', label);
+    }
+
+    const { n, u, v, rowAxis, rowSign, colAxis, colSign } = bestFace;
+    const axisToCoord = [1, 0, 2]; // axis 0=Y(1), 1=X(0), 2=Z(2)
+    const layers = [1, 0, -1];
+    // Right & Left edges (twist rows along ±u)
+    layers.forEach((L, i) => {
+      const rowL = L * (v[axisToCoord[rowAxis]] || 1);
+      // +u edge
+      placeBtn(
+        i,
+        n[0] * faceD + u[0] * edgeD + v[0] * (L * step),
+        n[1] * faceD + u[1] * edgeD + v[1] * (L * step),
+        n[2] * faceD + u[2] * edgeD + v[2] * (L * step),
+        rowAxis, rowL, -1 * rowSign, uAng, `Twist row ${i + 1} right`
+      );
+      // -u edge
+      placeBtn(
+        3 + i,
+        n[0] * faceD - u[0] * edgeD + v[0] * (L * step),
+        n[1] * faceD - u[1] * edgeD + v[1] * (L * step),
+        n[2] * faceD - u[2] * edgeD + v[2] * (L * step),
+        rowAxis, rowL, 1 * rowSign, uAng + Math.PI, `Twist row ${i + 1} left`
+      );
+    });
+
+    // Top & Bottom edges (twist columns along ±v)
+    [-1, 0, 1].forEach((L, i) => {
+      const colL = L * (u[axisToCoord[colAxis]] || 1);
+      // +v edge
+      placeBtn(
+        6 + i,
+        n[0] * faceD + u[0] * (L * step) + v[0] * edgeD,
+        n[1] * faceD + u[1] * (L * step) + v[1] * edgeD,
+        n[2] * faceD + u[2] * (L * step) + v[2] * edgeD,
+        colAxis, colL, 1 * colSign, vAng, `Twist column ${i + 1} up`
+      );
+      // -v edge
+      placeBtn(
+        9 + i,
+        n[0] * faceD + u[0] * (L * step) - v[0] * edgeD,
+        n[1] * faceD + u[1] * (L * step) - v[1] * edgeD,
+        n[2] * faceD + u[2] * (L * step) - v[2] * edgeD,
+        colAxis, colL, -1 * colSign, vAng + Math.PI, `Twist column ${i + 1} down`
+      );
+    });
+  }
 
   // ── Collapsible Side / Top Twist Panel ──
   function setTwistOpen(open) {
@@ -1936,6 +2144,8 @@ void main() {
       gl.uniform1fv(locs.uCubieSeeds, cubieSeeds);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
+
+    updateOnCubeButtons(W, H, MN, finalZoom);
 
     requestAnimationFrame(frame);
   }
