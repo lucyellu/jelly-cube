@@ -575,6 +575,7 @@ body.zen .zen-exit:hover { opacity: 1; }
     <button type="button" class="preset-chip" data-sfx="mech" aria-pressed="true">Thocky Key</button>
     <button type="button" class="preset-chip" data-sfx="typewriter" aria-pressed="false">Typewriter</button>
     <button type="button" class="preset-chip" data-sfx="golf" aria-pressed="false">Golf</button>
+    <button type="button" class="preset-chip" data-sfx="drop" aria-pressed="false">Drop</button>
     <button type="button" class="preset-chip" data-sfx="bubble" aria-pressed="false">Bubble Wrap</button>
     <button type="button" class="preset-chip" data-sfx="kalimba" aria-pressed="false">Kalimba</button>
     <button type="button" class="preset-chip" data-sfx="bamboo" aria-pressed="false">Bamboo</button>
@@ -939,6 +940,7 @@ void main() {
       mech: 'Thocky',
       typewriter: 'Typewriter',
       golf: 'Golf',
+      drop: 'Drop',
       bubble: 'Bubble Wrap',
       kalimba: 'Kalimba',
       bamboo: 'Bamboo',
@@ -950,6 +952,56 @@ void main() {
 
     const KALIMBA_SCALE = [261.63, 293.66, 329.63, 392.00, 440.00, 523.25, 587.33, 659.25];
     let kalimbaStep = 0;
+
+    // Real trimmed golf recordings (loaded lazily into Web Audio buffers for zero-latency playback)
+    const GOLF_HIT_URLS = [
+      './audio/golf/hit-1.wav', './audio/golf/hit-2.wav',
+      './audio/golf/hit-3.wav', './audio/golf/hit-4.wav',
+      './audio/golf/hit-5.wav', './audio/golf/hit-6.wav',
+      './audio/golf/hit-7.wav', './audio/golf/hit-8.wav'
+    ];
+    const GOLF_SWING_URL = './audio/golf/swing.wav';
+    let golfHits = [];
+    let golfSwing = null;
+    let golfLoading = false;
+    let lastGolfIdx = -1;
+
+    function loadGolfSamples(c) {
+      if (golfLoading || !c) return;
+      golfLoading = true;
+      GOLF_HIT_URLS.forEach((url) => {
+        fetch(url)
+          .then((r) => r.ok ? r.arrayBuffer() : null)
+          .then((buf) => buf ? c.decodeAudioData(buf) : null)
+          .then((decoded) => { if (decoded) golfHits.push(decoded); })
+          .catch(() => {});
+      });
+      fetch(GOLF_SWING_URL)
+        .then((r) => r.ok ? r.arrayBuffer() : null)
+        .then((buf) => buf ? c.decodeAudioData(buf) : null)
+        .then((decoded) => { if (decoded) golfSwing = decoded; })
+        .catch(() => {});
+    }
+
+    function playBuffer(c, buffer, gainVal = 0.72, rate = 1.0, delay = 0) {
+      if (!c || !buffer) return false;
+      const src = c.createBufferSource();
+      src.buffer = buffer;
+      src.playbackRate.setValueAtTime(rate, c.currentTime + delay);
+      const g = c.createGain();
+      g.gain.setValueAtTime(gainVal, c.currentTime + delay);
+      src.connect(g).connect(c.destination);
+      src.start(c.currentTime + delay);
+      return true;
+    }
+
+    function pickGolfHit() {
+      if (!golfHits.length) return null;
+      let i = Math.floor(Math.random() * golfHits.length);
+      if (golfHits.length > 1 && i === lastGolfIdx) i = (i + 1) % golfHits.length;
+      lastGolfIdx = i;
+      return golfHits[i];
+    }
 
     let ctx = null;
     let pinkBuf = null;
@@ -994,6 +1046,7 @@ void main() {
         }
       }
       if (ctx.state === 'suspended') ctx.resume();
+      if (pack === 'golf' && !golfLoading) loadGolfSamples(ctx);
       return ctx;
     }
 
@@ -1085,12 +1138,22 @@ void main() {
         noiseBurst(c, pinkBuf, now, 0.045, jitter(1400 * axPitch), 3.2, 0.15);
         tone(c, now, 0.042, jitter(310 * axPitch * speedPitch), 125, 0.16, 'square');
       } else if (pack === 'golf') {
-        // Quick driver swing whoosh + crisp titanium driver WHACK on a dimpled golf ball!
+        // Real trimmed golf ball whack samples (instant attack)
+        if (fast && golfSwing) {
+          playBuffer(c, golfSwing, 0.55, jitter(1.04, 0.04));
+        }
+        const hitBuf = pickGolfHit();
+        if (!playBuffer(c, hitBuf, 0.78, jitter(axPitch * (fast ? 1.06 : 1.0), 0.04))) {
+          // Fallback while samples finish decoding
+          noiseBurst(c, whiteBuf, now, 0.022, jitter(3600 * axPitch), 1.7, 0.22);
+          tone(c, now, 0.055, jitter(340 * axPitch), 120, 0.20, 'triangle');
+        }
+      } else if (pack === 'drop') {
+        // Synthesized crisp clubhead ping + whoosh ("Drop")
         noiseBurst(c, pinkBuf, now, 0.045, 520, 2.0, 0.09, 'bandpass', 1500);
         const hit = now + 0.022;
         noiseBurst(c, whiteBuf, hit, 0.022, jitter(3600 * axPitch), 1.7, 0.24, 'bandpass');
         tone(c, hit, 0.055, jitter(340 * axPitch * speedPitch), 120, 0.22, 'triangle');
-        // Iconic hollow titanium clubhead ping
         const ping = jitter(1040 * axPitch * speedPitch, 0.05);
         tone(c, hit, 0.16, ping, ping * 0.99, 0.10, 'sine');
         tone(c, hit, 0.09, ping * 2.18, ping * 2.15, 0.055, 'sine');
@@ -1153,7 +1216,13 @@ void main() {
         noiseBurst(c, whiteBuf, now, 0.018, jitter(4200 * axPitch), 2.5, 0.12);
         tone(c, now, 0.03, jitter(780 * axPitch), 420, 0.06, 'triangle');
       } else if (pack === 'golf') {
-        // Crisp putt / ball-in-cup hollow rattle (tock-klunk!)
+        // Soft subtle putt settle tap
+        const hitBuf = pickGolfHit();
+        if (!playBuffer(c, hitBuf, 0.24, jitter(1.22 * axPitch, 0.05))) {
+          tone(c, now, 0.045, jitter(480 * axPitch), 240, 0.09, 'triangle');
+        }
+      } else if (pack === 'drop') {
+        // Crisp hollow cup rattle (tock-klunk!)
         noiseBurst(c, whiteBuf, now, 0.015, jitter(2200 * axPitch), 3.0, 0.11);
         tone(c, now, 0.048, jitter(540 * axPitch), 270, 0.13, 'triangle');
         tone(c, now, 0.062, jitter(390 * axPitch), 185, 0.12, 'sine', 0.036);
@@ -1197,6 +1266,11 @@ void main() {
       if (!c) return;
       const now = c.currentTime;
       if (pack === 'golf') {
+        const hitBuf = pickGolfHit();
+        if (!playBuffer(c, hitBuf, 0.45, Math.max(0.75, Math.min(1.4, pitchMult)))) {
+          tone(c, now, 0.05, 360 * pitchMult, 160 * pitchMult, 0.14, 'triangle');
+        }
+      } else if (pack === 'drop') {
         // Crisp iron chip / putter tap
         noiseBurst(c, whiteBuf, now, 0.016, 3100 * pitchMult, 2.2, 0.15);
         tone(c, now, 0.05, 360 * pitchMult, 160 * pitchMult, 0.16, 'triangle');
@@ -1220,6 +1294,11 @@ void main() {
       if (!c) return;
       const now = c.currentTime;
       if (pack === 'golf') {
+        const hitBuf = pickGolfHit();
+        if (!playBuffer(c, hitBuf, 0.30, bright ? 1.18 : 0.94)) {
+          tone(c, now, 0.045, bright ? 380 : 300, 160, 0.10, 'triangle');
+        }
+      } else if (pack === 'drop') {
         const m = bright ? 1.12 : 0.92;
         noiseBurst(c, whiteBuf, now, 0.014, 3000 * m, 2.4, 0.11);
         tone(c, now, 0.045, 340 * m, 160 * m, 0.11, 'triangle');
@@ -1236,6 +1315,11 @@ void main() {
       if (!c) return;
       const now = c.currentTime;
       if (pack === 'golf') {
+        // Metallic swing + clean drive hit!
+        if (golfSwing) playBuffer(c, golfSwing, 0.65, 1.0);
+        const hitBuf = pickGolfHit();
+        if (hitBuf) playBuffer(c, hitBuf, 0.72, 1.05, 0.14);
+      } else if (pack === 'drop') {
         // Hole-in-one cup rattle!
         [0, 0.055, 0.115].forEach((d, i) => {
           const f = [640, 480, 340][i];
@@ -1268,8 +1352,14 @@ void main() {
           localStorage.setItem('jelly-sfx-pack', pack);
           localStorage.setItem('jelly-sound', 'on');
         } catch {}
-        playTwistStart(1, 1, false);
-        setTimeout(() => playTwistLock(1, false), 140);
+        const c = ensureCtx();
+        if (pack === 'golf' && c && !golfHits.length) {
+          // Give samples a brief moment to finish decoding on first click
+          setTimeout(() => playTwistStart(1, 1, false), 180);
+        } else {
+          playTwistStart(1, 1, false);
+          setTimeout(() => playTwistLock(1, false), 140);
+        }
       });
     });
 
