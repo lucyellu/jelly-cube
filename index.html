@@ -476,7 +476,7 @@ body.zen .cube-overlay {
   }
 }
 
-/* Bottom Ortho View switcher bar */
+/* Bottom camera projection mode pill (3D / Iso / Ortho) */
 .view-bar {
   position: fixed;
   left: 50%;
@@ -493,16 +493,12 @@ body.zen .cube-overlay {
   backdrop-filter: blur(18px) saturate(1.45);
   -webkit-backdrop-filter: blur(18px) saturate(1.45);
   box-shadow: var(--shadow), inset 0 1px 0 var(--glass-highlight);
-  max-width: calc(100vw - 24px);
-  overflow-x: auto;
-  scrollbar-width: none;
   transition: opacity 0.3s ease;
 }
-.view-bar::-webkit-scrollbar { display: none; }
 .view-btn {
   min-height: 34px;
-  min-width: 58px;
-  padding: 6px 14px;
+  min-width: 64px;
+  padding: 6px 16px;
   border-radius: var(--radius-pill);
   border: 0;
   background: transparent;
@@ -519,6 +515,66 @@ body.zen .cube-overlay {
 .view-btn[aria-pressed="true"] {
   background: var(--ink);
   color: var(--bg);
+}
+
+/* Wide intuitive screen-edge camera rotation paddles */
+.edge-nav {
+  position: fixed;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: var(--shadow), inset 0 1px 0 var(--glass-highlight);
+  transition: background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease, opacity 0.3s ease, transform 0.15s ease, left 0.25s ease, top 0.25s ease;
+}
+.edge-nav:hover {
+  background: var(--glass-strong);
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--glass-border));
+}
+.edge-nav.left,
+.edge-nav.right {
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 112px;
+  border-radius: 22px;
+}
+.edge-nav.left  { left: 16px; }
+.edge-nav.right { right: 16px; }
+.edge-nav.left:active,
+.edge-nav.right:active { transform: translateY(-50%) scale(0.95); }
+
+.edge-nav.up,
+.edge-nav.down {
+  left: 50%;
+  transform: translateX(-50%);
+  width: 120px;
+  height: 38px;
+  border-radius: 19px;
+}
+.edge-nav.up   { top: 70px; }
+.edge-nav.down { bottom: 92px; }
+.edge-nav.up:active,
+.edge-nav.down:active { transform: translateX(-50%) scale(0.95); }
+
+body.zen .edge-nav {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .edge-nav.left, .edge-nav.right { width: 38px; height: 84px; }
+  .edge-nav.up, .edge-nav.down { width: 96px; height: 34px; }
 }
 
 /* Subtle bottom hint */
@@ -733,17 +789,18 @@ body.zen .zen-exit:hover { opacity: 1; }
 
 <div id="cube-overlay" class="cube-overlay" aria-label="On-cube slice controls"></div>
 
-<nav class="view-bar" aria-label="Camera views">
+<button type="button" class="edge-nav left"  id="edgeLeft"  aria-label="Rotate view 90 degrees left">‹</button>
+<button type="button" class="edge-nav right" id="edgeRight" aria-label="Rotate view 90 degrees right">›</button>
+<button type="button" class="edge-nav up"    id="edgeUp"    aria-label="Tilt view up">⌃</button>
+<button type="button" class="edge-nav down"  id="edgeDown"  aria-label="Tilt view down">⌄</button>
+
+<nav class="view-bar" aria-label="Camera projection">
   <button type="button" class="view-btn" data-view="3d" aria-pressed="true">3D</button>
-  <button type="button" class="view-btn" data-view="front" aria-pressed="false">Front</button>
-  <button type="button" class="view-btn" data-view="back" aria-pressed="false">Back</button>
-  <button type="button" class="view-btn" data-view="left" aria-pressed="false">Left</button>
-  <button type="button" class="view-btn" data-view="right" aria-pressed="false">Right</button>
-  <button type="button" class="view-btn" data-view="top" aria-pressed="false">Top</button>
-  <button type="button" class="view-btn" data-view="bot" aria-pressed="false">Bot</button>
+  <button type="button" class="view-btn" data-view="iso" aria-pressed="false">Iso</button>
+  <button type="button" class="view-btn" data-view="ortho" aria-pressed="false">Ortho</button>
 </nav>
 
-<div class="hint">Drag to orbit · Scroll to zoom · Space for random twist · H to hide UI</div>
+<div class="hint">Drag or use edge arrows to turn · Scroll to zoom · Space for random twist · H to hide UI</div>
 
 <script type="x-shader/x-fragment" id="frag-shader">#version 300 es
 precision highp float;
@@ -997,6 +1054,10 @@ void main() {
   const btnOnCube      = document.getElementById('btnOnCube');
   const cubeOverlay    = document.getElementById('cube-overlay');
   const viewBtns       = [...document.querySelectorAll('.view-btn')];
+  const edgeLeft       = document.getElementById('edgeLeft');
+  const edgeRight      = document.getElementById('edgeRight');
+  const edgeUp         = document.getElementById('edgeUp');
+  const edgeDown       = document.getElementById('edgeDown');
   const btnTwist       = document.getElementById('btnTwist');
   const twistPanel     = document.getElementById('twist-panel');
   const btnTwistDock   = document.getElementById('btnTwistDock');
@@ -1810,12 +1871,17 @@ void main() {
     return current + diff;
   }
 
+  const ISO_PITCH = Math.atan(1 / Math.SQRT2); // Exact true isometric angle (~35.264°)
+  let cameraMode = '3d'; // '3d' | 'iso' | 'ortho'
+
   function setActiveViewBtn(name) {
+    cameraMode = name;
     viewBtns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === name ? 'true' : 'false'));
   }
 
   function setCameraView(name) {
     const halfPi = Math.PI * 0.5;
+    const quarterPi = Math.PI * 0.25;
     if (name === '3d') {
       state.targetOrtho = 0;
       state.targetPitch = 0.36;
@@ -1824,52 +1890,97 @@ void main() {
       SFX.playSoftTap(false);
       return;
     }
-    if (name === 'top') {
-      state.targetPitch = -(halfPi - 0.015);
-      state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
-    } else if (name === 'bot') {
-      state.targetPitch = halfPi - 0.015;
-      state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
-    } else if (name === 'front') {
-      state.targetPitch = 0;
-      state.targetYaw = nearestAngle(state.targetYaw, 0);
-    } else if (name === 'back') {
-      state.targetPitch = 0;
-      state.targetYaw = nearestAngle(state.targetYaw, Math.PI);
-    } else if (name === 'left') {
-      state.targetPitch = 0;
-      state.targetYaw = nearestAngle(state.targetYaw, -halfPi);
-    } else if (name === 'right') {
-      state.targetPitch = 0;
-      state.targetYaw = nearestAngle(state.targetYaw, halfPi);
+    if (name === 'iso') {
+      // Quarter-view true isometric: snap yaw to nearest 45° corner (π/4 + k*π/2) and pitch to ±35.264°
+      const kCorner = Math.round((state.targetYaw - quarterPi) / halfPi);
+      state.targetYaw = quarterPi + kCorner * halfPi;
+      state.targetPitch = state.targetPitch < 0 ? -ISO_PITCH : ISO_PITCH;
+      state.targetOrtho = 1;
+      setActiveViewBtn('iso');
+      SFX.playSoftTap(true);
+      return;
     }
-    state.targetOrtho = 1;
-    setActiveViewBtn(name);
-    SFX.playSoftTap(true);
+    if (name === 'ortho') {
+      const snappedPitch = Math.max(-(halfPi - 0.015), Math.min(halfPi - 0.015, Math.round(state.targetPitch / halfPi) * halfPi));
+      state.targetPitch = snappedPitch;
+      state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
+      state.targetOrtho = 1;
+      setActiveViewBtn('ortho');
+      SFX.playSoftTap(true);
+      return;
+    }
   }
 
   viewBtns.forEach((btn) => {
     btn.addEventListener('click', () => setCameraView(btn.dataset.view));
   });
 
+  // Wide edge-of-screen camera rotation arrows
+  function stepEdgeYaw(dir) {
+    const halfPi = Math.PI * 0.5;
+    const quarterPi = Math.PI * 0.25;
+    if (cameraMode === 'iso') {
+      const curK = Math.round((state.targetYaw - quarterPi) / halfPi);
+      state.targetYaw = quarterPi + (curK + dir) * halfPi;
+    } else {
+      const curK = Math.round(state.targetYaw / halfPi);
+      state.targetYaw = (curK + dir) * halfPi;
+      if (cameraMode === '3d') {
+        state.targetPitch = 0;
+        state.targetOrtho = 1;
+        setActiveViewBtn('ortho');
+      }
+    }
+    SFX.playSoftTap(true);
+  }
+
+  function stepEdgePitch(dir) {
+    const halfPi = Math.PI * 0.5;
+    if (cameraMode === 'iso') {
+      // Toggle between upper quarter-view iso (+35.26°) and lower quarter-view iso (-35.26°)
+      state.targetPitch = dir > 0 ? -ISO_PITCH : ISO_PITCH;
+    } else {
+      const steps = [-(halfPi - 0.015), 0, halfPi - 0.015];
+      let idx = 1;
+      if (state.targetPitch < -0.5) idx = 0;
+      else if (state.targetPitch > 0.5) idx = 2;
+      const nextIdx = Math.max(0, Math.min(2, idx - dir));
+      state.targetPitch = steps[nextIdx];
+      state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
+      state.targetOrtho = 1;
+      setActiveViewBtn('ortho');
+    }
+    SFX.playSoftTap(true);
+  }
+
+  edgeLeft.addEventListener('click',  () => stepEdgeYaw(-1));
+  edgeRight.addEventListener('click', () => stepEdgeYaw(1));
+  edgeUp.addEventListener('click',    () => stepEdgePitch(1));
+  edgeDown.addEventListener('click',  () => stepEdgePitch(-1));
+
   function snapOrthoToSlice(axis, layer) {
-    if (axis === 0) setCameraView(layer > 0 ? 'top' : (layer < 0 ? 'bot' : 'front'));
-    else if (axis === 1) setCameraView(layer < 0 ? 'left' : (layer > 0 ? 'right' : 'front'));
-    else setCameraView(layer > 0 ? 'back' : 'front');
+    const halfPi = Math.PI * 0.5;
+    if (axis === 0) {
+      state.targetPitch = layer > 0 ? -(halfPi - 0.015) : (layer < 0 ? (halfPi - 0.015) : 0);
+      state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
+    } else if (axis === 1) {
+      state.targetPitch = 0;
+      state.targetYaw = nearestAngle(state.targetYaw, layer < 0 ? -halfPi : (layer > 0 ? halfPi : 0));
+    } else {
+      state.targetPitch = 0;
+      state.targetYaw = nearestAngle(state.targetYaw, layer > 0 ? Math.PI : 0);
+    }
+    state.targetOrtho = 1;
+    setActiveViewBtn('ortho');
+    SFX.playSoftTap(true);
   }
 
   function snapOrthoNearest() {
-    const halfPi = Math.PI * 0.5;
-    if (state.targetOrtho > 0.5) {
+    if (cameraMode !== '3d') {
       setCameraView('3d');
       return;
     }
-    const snappedPitch = Math.max(-(halfPi - 0.015), Math.min(halfPi - 0.015, Math.round(state.targetPitch / halfPi) * halfPi));
-    state.targetPitch = snappedPitch;
-    state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
-    state.targetOrtho = 1;
-    setActiveViewBtn('');
-    SFX.playSoftTap(true);
+    setCameraView('ortho');
   }
 
   // ── Pointer & Keyboard controls ──
@@ -2174,21 +2285,27 @@ void main() {
     const H = window.innerHeight;
     const MN = Math.max(1, Math.min(W, H));
     const zen = document.body.classList.contains('zen');
-    let leftBound = 16;
-    let rightBound = W - 16;
-    let topBound = zen ? 16 : 64;
-    let bottomBound = zen ? H - 16 : H - 96;
+    let leftBound = zen ? 16 : 70;
+    let rightBound = zen ? W - 16 : W - 70;
+    let topBound = zen ? 16 : 116;
+    let bottomBound = zen ? H - 16 : H - 138;
 
+    let edgeLeftPx = 16;
+    let edgeTopPx = 70;
     if (!twistPanel.hidden && !zen) {
       const rect = twistPanel.getBoundingClientRect();
       if (W <= 720) {
         bottomBound = Math.min(bottomBound, rect.top - 12);
       } else if (twistPanel.dataset.dock === 'top') {
-        topBound = Math.max(topBound, rect.bottom + 14);
+        edgeTopPx = rect.bottom + 10;
+        topBound = Math.max(topBound, edgeTopPx + 46);
       } else {
-        leftBound = Math.max(leftBound, rect.right + 16);
+        edgeLeftPx = rect.right + 12;
+        leftBound = Math.max(leftBound, edgeLeftPx + 54);
       }
     }
+    edgeLeft.style.left = `${edgeLeftPx}px`;
+    edgeUp.style.top = `${edgeTopPx}px`;
 
     const availW = Math.max(180, rightBound - leftBound);
     const availH = Math.max(180, bottomBound - topBound);
