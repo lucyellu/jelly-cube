@@ -1354,11 +1354,9 @@ void main() {
         } catch {}
         const c = ensureCtx();
         if (pack === 'golf' && c && !golfHits.length) {
-          // Give samples a brief moment to finish decoding on first click
           setTimeout(() => playTwistStart(1, 1, false), 180);
         } else {
           playTwistStart(1, 1, false);
-          setTimeout(() => playTwistLock(1, false), 140);
         }
       });
     });
@@ -1847,7 +1845,6 @@ void main() {
         for (let t = 0; t < state.twistTurns; t++) {
           permuteSlice(state.twistAxis, state.twistLayer, state.twistDir);
         }
-        SFX.playTwistLock(state.twistAxis, state.twistFast);
         state.twisting = false;
         state.twistAngle = 0;
         state.twistStartAngle = 0;
