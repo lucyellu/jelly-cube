@@ -476,15 +476,60 @@ body.zen .cube-overlay {
   }
 }
 
+/* Bottom Ortho View switcher bar */
+.view-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--glass-border);
+  background: var(--glass);
+  backdrop-filter: blur(18px) saturate(1.45);
+  -webkit-backdrop-filter: blur(18px) saturate(1.45);
+  box-shadow: var(--shadow), inset 0 1px 0 var(--glass-highlight);
+  max-width: calc(100vw - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+  transition: opacity 0.3s ease;
+}
+.view-bar::-webkit-scrollbar { display: none; }
+.view-btn {
+  min-height: 34px;
+  min-width: 58px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  border: 0;
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.18s ease, color 0.18s ease, transform 0.12s ease;
+}
+.view-btn:hover { color: var(--ink); }
+.view-btn:active { transform: scale(0.95); }
+.view-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--bg);
+}
+
 /* Subtle bottom hint */
 .hint {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: 18px;
+  bottom: 12px;
   z-index: 6;
   text-align: center;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--ink-dim);
   letter-spacing: 0.04em;
   pointer-events: none;
@@ -494,6 +539,7 @@ body.zen .cube-overlay {
 
 /* Zen / hide UI mode */
 body.zen .top,
+body.zen .view-bar,
 body.zen .hint {
   opacity: 0;
   pointer-events: none;
@@ -687,7 +733,17 @@ body.zen .zen-exit:hover { opacity: 1; }
 
 <div id="cube-overlay" class="cube-overlay" aria-label="On-cube slice controls"></div>
 
-<div class="hint">Drag to orbit · Right-click cube or slice for ortho focus · Scroll to zoom · Space for random twist · H to hide UI</div>
+<nav class="view-bar" aria-label="Camera views">
+  <button type="button" class="view-btn" data-view="3d" aria-pressed="true">3D</button>
+  <button type="button" class="view-btn" data-view="front" aria-pressed="false">Front</button>
+  <button type="button" class="view-btn" data-view="back" aria-pressed="false">Back</button>
+  <button type="button" class="view-btn" data-view="left" aria-pressed="false">Left</button>
+  <button type="button" class="view-btn" data-view="right" aria-pressed="false">Right</button>
+  <button type="button" class="view-btn" data-view="top" aria-pressed="false">Top</button>
+  <button type="button" class="view-btn" data-view="bot" aria-pressed="false">Bot</button>
+</nav>
+
+<div class="hint">Drag to orbit · Scroll to zoom · Space for random twist · H to hide UI</div>
 
 <script type="x-shader/x-fragment" id="frag-shader">#version 300 es
 precision highp float;
@@ -940,6 +996,7 @@ void main() {
   const pauseLabel     = document.getElementById('pause-label');
   const btnOnCube      = document.getElementById('btnOnCube');
   const cubeOverlay    = document.getElementById('cube-overlay');
+  const viewBtns       = [...document.querySelectorAll('.view-btn')];
   const btnTwist       = document.getElementById('btnTwist');
   const twistPanel     = document.getElementById('twist-panel');
   const btnTwistDock   = document.getElementById('btnTwistDock');
@@ -1515,7 +1572,7 @@ void main() {
     function placeBtn(idx, wx, wy, wz, axis, layer, dir, angleRad, label) {
       const [sx, sy] = project(wx, wy, wz);
       const b = onCubeButtons[idx];
-      const visible = sx > 16 && sx < W - 16 && sy > 56 && sy < H - 24;
+      const visible = sx > 16 && sx < W - 16 && sy > 56 && sy < H - 92;
       b.style.opacity = visible ? '1' : '0';
       b.style.pointerEvents = visible ? 'auto' : 'none';
       b.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) rotate(${angleRad.toFixed(3)}rad)`;
@@ -1753,41 +1810,65 @@ void main() {
     return current + diff;
   }
 
-  function snapOrthoToSlice(axis, layer) {
+  function setActiveViewBtn(name) {
+    viewBtns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.view === name ? 'true' : 'false'));
+  }
+
+  function setCameraView(name) {
     const halfPi = Math.PI * 0.5;
-    if (axis === 0) {
-      // Rows: Top (+1) looks straight down; Bot (-1) looks straight up; Mid (0) looks straight side-on
-      state.targetPitch = layer > 0 ? -(halfPi - 0.015) : (layer < 0 ? (halfPi - 0.015) : 0);
+    if (name === '3d') {
+      state.targetOrtho = 0;
+      state.targetPitch = 0.36;
+      state.targetYaw = nearestAngle(state.targetYaw, -0.58);
+      setActiveViewBtn('3d');
+      SFX.playSoftTap(false);
+      return;
+    }
+    if (name === 'top') {
+      state.targetPitch = -(halfPi - 0.015);
       state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
-    } else if (axis === 1) {
-      // Columns: Left (-1) or Right (+1) face straight-on
+    } else if (name === 'bot') {
+      state.targetPitch = halfPi - 0.015;
+      state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
+    } else if (name === 'front') {
       state.targetPitch = 0;
-      const goalYaw = layer < 0 ? -halfPi : (layer > 0 ? halfPi : 0);
-      state.targetYaw = nearestAngle(state.targetYaw, goalYaw);
-    } else {
-      // Faces: Front (-1) or Back (+1) straight-on
+      state.targetYaw = nearestAngle(state.targetYaw, 0);
+    } else if (name === 'back') {
       state.targetPitch = 0;
-      const goalYaw = layer > 0 ? Math.PI : 0;
-      state.targetYaw = nearestAngle(state.targetYaw, goalYaw);
+      state.targetYaw = nearestAngle(state.targetYaw, Math.PI);
+    } else if (name === 'left') {
+      state.targetPitch = 0;
+      state.targetYaw = nearestAngle(state.targetYaw, -halfPi);
+    } else if (name === 'right') {
+      state.targetPitch = 0;
+      state.targetYaw = nearestAngle(state.targetYaw, halfPi);
     }
     state.targetOrtho = 1;
+    setActiveViewBtn(name);
     SFX.playSoftTap(true);
+  }
+
+  viewBtns.forEach((btn) => {
+    btn.addEventListener('click', () => setCameraView(btn.dataset.view));
+  });
+
+  function snapOrthoToSlice(axis, layer) {
+    if (axis === 0) setCameraView(layer > 0 ? 'top' : (layer < 0 ? 'bot' : 'front'));
+    else if (axis === 1) setCameraView(layer < 0 ? 'left' : (layer > 0 ? 'right' : 'front'));
+    else setCameraView(layer > 0 ? 'back' : 'front');
   }
 
   function snapOrthoNearest() {
     const halfPi = Math.PI * 0.5;
     if (state.targetOrtho > 0.5) {
-      // Right-clicking again while already in ortho returns smoothly to 3D perspective
-      state.targetOrtho = 0;
-      state.targetPitch = 0.36;
-      state.targetYaw = nearestAngle(state.targetYaw, -0.58);
-      SFX.playSoftTap(false);
+      setCameraView('3d');
       return;
     }
     const snappedPitch = Math.max(-(halfPi - 0.015), Math.min(halfPi - 0.015, Math.round(state.targetPitch / halfPi) * halfPi));
     state.targetPitch = snappedPitch;
     state.targetYaw = Math.round(state.targetYaw / halfPi) * halfPi;
     state.targetOrtho = 1;
+    setActiveViewBtn('');
     SFX.playSoftTap(true);
   }
 
@@ -1810,7 +1891,10 @@ void main() {
     const dy = e.clientY - lastY;
     if (Math.hypot(dx, dy) > 1) {
       // Dragging gently exits ortho snap back into 3D perspective
-      state.targetOrtho = 0;
+      if (state.targetOrtho > 0) {
+        state.targetOrtho = 0;
+        setActiveViewBtn('3d');
+      }
     }
     state.targetYaw -= dx * 0.0085;
     state.targetPitch = Math.max(-1.45, Math.min(1.45, state.targetPitch + dy * 0.0085));
@@ -2093,7 +2177,7 @@ void main() {
     let leftBound = 16;
     let rightBound = W - 16;
     let topBound = zen ? 16 : 64;
-    let bottomBound = zen ? H - 16 : H - 40;
+    let bottomBound = zen ? H - 16 : H - 96;
 
     if (!twistPanel.hidden && !zen) {
       const rect = twistPanel.getBoundingClientRect();
